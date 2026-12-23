@@ -64,6 +64,7 @@ class DoctorTest extends WP_UnitTestCase
         $this->assertSame('ok', $checks['Orphan shadows']['status']);
         $this->assertSame('ok', $checks['Shadow locales']['status']);
         $this->assertSame('ok', $checks['Status parity']['status']);
+        $this->assertSame('ok', $checks['Access parity']['status']);
         $this->assertSame('ok', $checks['hreflang uniqueness']['status']);
         // Test locales are all EUR → no conversion needed.
         $this->assertSame('ok', $checks['Exchange rates']['status']);
@@ -75,6 +76,18 @@ class DoctorTest extends WP_UnitTestCase
         $this->make_shadow(999999, 'en_IE');
 
         $this->assertSame('fail', $this->checks()['Orphan shadows']['status']);
+    }
+
+    public function testPublicShadowOfAProtectedMasterFails(): void
+    {
+        global $wpdb;
+        $master = $this->make_master();
+        $this->make_shadow($master, 'en_IE');
+        // Bypass the hooks, as a database import would.
+        $wpdb->update($wpdb->posts, ['post_password' => 'secret'], ['ID' => $master]);
+        clean_post_cache($master);
+
+        $this->assertSame('fail', $this->checks()['Access parity']['status']);
     }
 
     public function testInvalidShadowLocaleFails(): void

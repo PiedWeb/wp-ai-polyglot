@@ -302,7 +302,7 @@ class Polyglot_CLI
         return $rows;
     }
 
-    /** Orphan shadows, invalid/missing _locale, and master↔shadow status parity. */
+    /** Orphan shadows, invalid/missing _locale, and master↔shadow status and access parity. */
     private function doctor_check_drift(): array
     {
         global $wpdb;
@@ -337,10 +337,13 @@ class Polyglot_CLI
             }
         }
 
+        $exposed = polyglot_exposed_shadow_ids();
+
         return [
             $this->doctor_row('Orphan shadows', 0 === $orphans, 'none', "$orphans shadow(s) point to a missing master"),
             $this->doctor_row('Shadow locales', 0 === $bad_locale + $no_locale, 'all valid', "$bad_locale invalid, $no_locale missing _locale"),
             $this->doctor_row('Status parity', 0 === $status_drift, 'shadows match their master', "$status_drift shadow(s) differ from master status", 'warn'),
+            $this->doctor_row('Access parity', [] === $exposed, 'no shadow is more public than its master', 'protected or hidden on the master, still public: '.implode(', ', $exposed)),
         ];
     }
 

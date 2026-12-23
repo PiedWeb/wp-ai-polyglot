@@ -72,6 +72,7 @@ require_once __DIR__.'/inc/helpers.php';
 require_once __DIR__.'/inc/exchange-rates.php';
 require_once __DIR__.'/inc/permalink.php';
 require_once __DIR__.'/inc/routing.php';
+require_once __DIR__.'/inc/access-bridge.php';
 require_once __DIR__.'/inc/wc-product-bridge.php';
 require_once __DIR__.'/inc/wc-review-bridge.php';
 require_once __DIR__.'/inc/seo.php';

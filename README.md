@@ -22,6 +22,7 @@ Designed to fit AI-powered translation workflows — but works just as well with
 - **Virtualized stock** — shadow products read stock from the master in real time. Orders on any domain decrement the same inventory.
 - **Virtualized reviews** — reviews submitted on any domain are stored on the master product. Star ratings are aggregated across all locales.
 - **Virtualized images** — shadow products inherit the master's featured image and gallery without duplicating media files.
+- **Shared protection** — a password set on a master, or a master product hidden from the catalog, applies to its shadows on every domain.
 - **Hreflang SEO** — automatic `<link rel="alternate" hreflang="...">` on every page + sitemap annotations with `xhtml:link`.
 - **Locale-filtered sitemaps & RSS** — each domain's sitemap and feed only expose its own content.
 - **WooCommerce i18n** — shipping labels, checkout legal texts, cart product names, and permalink slugs are all translated per locale.
