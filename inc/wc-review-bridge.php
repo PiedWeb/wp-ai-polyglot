@@ -95,57 +95,90 @@ function polyglot_locale_rating_counts(int $post_id): array
  */
 function polyglot_review_histogram(int $post_id, ?string $locale): array
 {
-    /** @var wpdb $wpdb */
-    global $wpdb;
+    if (null === $locale) {
+        return polyglot_query_review_histograms([$post_id], null)[$post_id];
+    }
 
-    if (null !== $locale) {
-        $key = "ratings|{$post_id}|{$locale}|".md5(wp_cache_get_last_changed('comment'));
-        $cached = wp_cache_get($key, 'polyglot');
-        if (is_array($cached)) {
-            $counts = [];
-            foreach ($cached as $star => $count) {
-                if (is_int($star) && is_int($count) && $count > 0) {
-                    $counts[$star] = $count;
-                }
-            }
+    $cached = wp_cache_get(polyglot_review_histogram_key($post_id, $locale), 'polyglot');
+    if (! is_array($cached)) {
+        polyglot_prime_review_histograms([$post_id], $locale);
+        $cached = wp_cache_get(polyglot_review_histogram_key($post_id, $locale), 'polyglot');
+    }
 
-            return $counts;
+    $counts = [];
+    foreach (is_array($cached) ? $cached : [] as $star => $count) {
+        if (is_int($star) && is_int($count) && $count > 0) {
+            $counts[$star] = $count;
         }
     }
 
-    $scope = null === $locale ? 'pcm_master.comment_id IS NULL' : polyglot_review_locale_condition($locale);
-    $target = $wpdb->prepare('c.comment_post_ID = %d', $post_id);
+    return $counts;
+}
 
-    /** @var list<object{rating: int|string|null, cnt: int|string}> $rows */
+/**
+ * Load the ratings of a whole product list in one query.
+ *
+ * @param int[] $post_ids Master product IDs
+ */
+function polyglot_prime_review_histograms(array $post_ids, string $locale): void
+{
+    $missing = array_filter(
+        array_unique($post_ids),
+        static fn (int $post_id): bool => ! is_array(wp_cache_get(polyglot_review_histogram_key($post_id, $locale), 'polyglot'))
+    );
+    foreach (polyglot_query_review_histograms($missing, $locale) as $post_id => $counts) {
+        wp_cache_set(polyglot_review_histogram_key($post_id, $locale), $counts, 'polyglot', 1800);
+    }
+}
+
+function polyglot_review_histogram_key(int $post_id, string $locale): string
+{
+    return "ratings|{$post_id}|{$locale}|".md5(wp_cache_get_last_changed('comment'));
+}
+
+/**
+ * @param int[] $post_ids
+ *
+ * @return array<int, array<int, int>> Post ID => star => count, with an entry for every requested post
+ */
+function polyglot_query_review_histograms(array $post_ids, ?string $locale): array
+{
+    /** @var wpdb $wpdb */
+    global $wpdb;
+
+    if (! $post_ids) {
+        return [];
+    }
+
+    $histograms = array_fill_keys($post_ids, []);
+    $scope = null === $locale ? 'pcm_master.comment_id IS NULL' : polyglot_review_locale_condition($locale);
+    $targets = implode(',', array_map('intval', $post_ids));
+
+    /** @var list<object{post_id: int|string, rating: int|string|null, cnt: int|string}> $rows */
     $rows = $wpdb->get_results(
-        "SELECT cm_rating.meta_value AS rating, COUNT(*) AS cnt
+        "SELECT c.comment_post_ID AS post_id, cm_rating.meta_value AS rating, COUNT(*) AS cnt
          FROM {$wpdb->comments} c
          LEFT JOIN {$wpdb->commentmeta} cm_rating ON (c.comment_ID = cm_rating.comment_id AND cm_rating.meta_key = 'rating')
          LEFT JOIN {$wpdb->commentmeta} pcm_source ON (c.comment_ID = pcm_source.comment_id AND pcm_source.meta_key = '_source_locale')
          LEFT JOIN {$wpdb->commentmeta} pcm_master ON (c.comment_ID = pcm_master.comment_id AND pcm_master.meta_key = '_master_comment_id')
          LEFT JOIN {$wpdb->commentmeta} pcm_locale ON (c.comment_ID = pcm_locale.comment_id AND pcm_locale.meta_key = '_locale')
-         WHERE {$target}
+         WHERE c.comment_post_ID IN ({$targets})
            AND c.comment_parent = 0
            AND c.comment_approved = '1'
            AND c.comment_type IN ('review', '', 'comment')
            AND {$scope}
-         GROUP BY cm_rating.meta_value"
+         GROUP BY c.comment_post_ID, cm_rating.meta_value"
     );
 
-    $counts = [];
     foreach ($rows as $row) {
         $star = (int) $row->rating;
         if ($star < 1 || $star > 5) {
             $star = 0;
         }
-        $counts[$star] = ($counts[$star] ?? 0) + (int) $row->cnt;
+        $histograms[(int) $row->post_id][$star] = ($histograms[(int) $row->post_id][$star] ?? 0) + (int) $row->cnt;
     }
 
-    if (isset($key)) {
-        wp_cache_set($key, $counts, 'polyglot', 1800);
-    }
-
-    return $counts;
+    return $histograms;
 }
 
 function polyglot_review_product_id(mixed $id): int

@@ -273,4 +273,59 @@ class DraftLinkHandlerTest extends WP_UnitTestCase
         $this->assertStringNotContainsString('<a ', $result);
         $this->assertStringContainsString('data-draft=', $result);
     }
+
+    // ================================================================
+    // polyglot_resolve_urls_any_status() — batch resolution
+    // ================================================================
+
+    public function testResolvesSeveralLanguagesAtOnce(): void
+    {
+        $_SERVER['HTTP_HOST'] = 'master.test';
+        update_post_meta($this->master_draft, 'custom_permalink', 'brouillon/');
+
+        $found = polyglot_resolve_urls_any_status([
+            'http://master.test/brouillon',
+            '/a-propos/',
+            'http://en.test/draft-en',
+            'http://en.test/about',
+            'http://en.test/a-propos',
+            'https://example.com/brouillon',
+        ]);
+
+        $this->assertEquals([
+            'http://master.test/brouillon' => $this->master_draft,
+            '/a-propos/' => $this->master_published,
+            'http://en.test/draft-en' => $this->shadow_en_draft,
+            'http://en.test/about' => $this->shadow_en_published,
+        ], $found);
+    }
+
+    public function testQueryCountDoesNotGrowWithTheNumberOfLinks(): void
+    {
+        global $wpdb;
+        $_SERVER['HTTP_HOST'] = 'master.test';
+        $urls = [];
+        for ($i = 0; $i < 12; ++$i) {
+            self::factory()->post->create(['post_type' => 'page', 'post_name' => "lien-{$i}"]);
+            $urls[] = "http://master.test/lien-{$i}";
+        }
+
+        $count = function (array $batch) use ($wpdb): int {
+            wp_cache_flush();
+            $before = $wpdb->num_queries;
+            $this->assertCount(count($batch), polyglot_resolve_urls_any_status($batch));
+
+            return $wpdb->num_queries - $before;
+        };
+
+        $this->assertSame($count(array_slice($urls, 0, 2)), $count($urls));
+    }
+
+    public function testContentWithoutDraftLinksIsReturnedByteForByte(): void
+    {
+        $_SERVER['HTTP_HOST'] = 'master.test';
+        $content = "<p>Été &nbsp; <br/><A HREF='http://master.test/a-propos'>À propos</A>\n<a href=https://example.com>x</a></p>";
+
+        $this->assertSame($content, polyglot_handle_draft_links($content));
+    }
 }

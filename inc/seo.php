@@ -71,6 +71,7 @@ function polyglot_get_locale_paths(): array
         $paths[$master_authority] = wp_parse_url(get_permalink($real_master_id), \PHP_URL_PATH);
 
         // All shadows for this master
+        /** @var list<object{post_id: string, locale: string}> $shadows */
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Result contributes to the cached hreflang map below.
         $shadows = $wpdb->get_results($wpdb->prepare(
             "SELECT pm1.post_id, pm2.meta_value AS locale
@@ -79,6 +80,8 @@ function polyglot_get_locale_paths(): array
              WHERE pm1.meta_key = '_master_id' AND pm1.meta_value = %d",
             $real_master_id
         ));
+
+        _prime_post_caches(array_map(static fn (object $shadow): int => (int) $shadow->post_id, $shadows), false, true);
 
         foreach ($shadows as $shadow) {
             $authority = $locale_to_authority[$shadow->locale] ?? null;

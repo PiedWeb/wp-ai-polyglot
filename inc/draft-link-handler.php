@@ -18,75 +18,155 @@ if (! defined('ABSPATH')) {
 //
 
 /**
- * Resolve a URL to a post ID, ignoring post_status.
+ * Split an internal URL into what identifies its target, or null when the URL is
+ * external or points to a homepage. The locale comes from the URL host (or from
+ * the current domain for relative URLs).
  *
- * Returns null if the URL is not internal or matches no post.
- * Locale is inferred from the URL host (or current locale for relative URLs).
+ * @return array{locale: string, master: bool, path: string, slug: string}|null
  */
-function polyglot_resolve_url_any_status(string $url): ?int
+function polyglot_parse_internal_url(string $url): ?array
 {
     $parts = wp_parse_url($url);
     if (! $parts || ! empty($parts['scheme']) && ! in_array($parts['scheme'], ['http', 'https'], true)) {
         return null;
     }
 
-    // Determine target locale from host
     $host = $parts['host'] ?? '';
     if ($host && ! isset(POLYGLOT_LOCALES[$host])) {
         return null; // External link
     }
 
     $entry = $host ? POLYGLOT_LOCALES[$host] : polyglot_get_current_entry();
-    if (! $entry) {
+    $path = trim($parts['path'] ?? '', '/');
+    if (! $entry || '' === $path) {
         return null;
     }
-    $locale = $entry['locale'];
-    $is_master = ! empty($entry['master']);
 
-    $path = trim($parts['path'] ?? '', '/');
-    if ('' === $path) {
-        return null; // Homepage
-    }
-
-    // Try last segment first (flat URLs: products and most pages use custom_permalink)
+    // Flat URLs: products and most pages use custom_permalink
     $segments = explode('/', $path);
-    $slug = end($segments);
 
-    $key = "draft_resolve|{$locale}|{$path}";
-    $cached = wp_cache_get($key, 'polyglot');
-    if (false !== $cached) {
-        return $cached ?: null;
+    return ['locale' => is_string($entry['locale'] ?? null) ? $entry['locale'] : '', 'master' => ! empty($entry['master']), 'path' => $path, 'slug' => end($segments)];
+}
+
+/**
+ * Resolve internal URLs to post IDs, ignoring post_status, in a fixed number of
+ * queries whatever the number of links.
+ *
+ * @param string[] $urls
+ *
+ * @return array<string, int> URL => post ID, without the external and unknown URLs
+ */
+function polyglot_resolve_urls_any_status(array $urls): array
+{
+    $found = [];
+    $pending = [];
+    foreach (array_unique($urls) as $url) {
+        $target = polyglot_parse_internal_url($url);
+        if (! $target) {
+            continue;
+        }
+        $cached = wp_cache_get("draft_resolve|{$target['locale']}|{$target['path']}", 'polyglot');
+        if (false === $cached) {
+            $pending[$url] = $target;
+        } elseif (is_numeric($cached) && $cached > 0) {
+            $found[$url] = (int) $cached;
+        }
+    }
+    if (! $pending) {
+        return $found;
     }
 
+    $slugs = array_column($pending, 'slug');
+    $permalinks = array_unique([...array_column($pending, 'path'), ...$slugs]);
+    $candidates = polyglot_find_url_candidates($permalinks, array_unique($slugs));
+
+    foreach ($pending as $url => $target) {
+        $post_id = polyglot_match_url_target($target, $candidates);
+        wp_cache_set("draft_resolve|{$target['locale']}|{$target['path']}", $post_id, 'polyglot', 300);
+        if ($post_id) {
+            $found[$url] = $post_id;
+        }
+    }
+
+    return $found;
+}
+
+/**
+ * Posts whose custom permalink or, failing that, slug matches one of the values.
+ *
+ * @param string[] $permalinks
+ * @param string[] $slugs
+ *
+ * @return list<array{id: int, locale: string, master: bool, permalink: string, slug: string}>
+ */
+function polyglot_find_url_candidates(array $permalinks, array $slugs): array
+{
+    /** @var wpdb $wpdb */
     global $wpdb;
 
-    $where_locale = $is_master
-        ? "LEFT JOIN {$wpdb->postmeta} mid ON mid.post_id = p.ID AND mid.meta_key = '_master_id'"
-        : "INNER JOIN {$wpdb->postmeta} loc ON loc.post_id = p.ID AND loc.meta_key = '_locale' AND loc.meta_value = %s";
+    $values = [];
+    foreach ($permalinks as $permalink) {
+        array_push($values, $permalink, $permalink.'/');
+    }
+    $in = static fn (array $items): string => implode(',', array_fill(0, count($items), '%s'));
 
-    $locale_clause = $is_master ? 'AND mid.meta_value IS NULL' : '';
+    // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.DirectDatabaseQuery.DirectQuery,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Only placeholders are interpolated, and the caller caches the result.
+    $ids = $wpdb->get_col($wpdb->prepare(
+        // @phpstan-ignore argument.type (placeholder lists cannot be a literal string)
+        "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = 'custom_permalink' AND meta_value IN (".$in($values).')
+         UNION '."SELECT ID FROM {$wpdb->posts} WHERE post_name IN (".$in($slugs).") AND post_type IN ('page', 'product', 'post')",
+        [...$values, ...$slugs]
+    ));
+    // phpcs:enable
 
-    // Match by full path (custom_permalink) or by trailing slug (post_name)
-    $sql = "SELECT p.ID, p.post_status FROM {$wpdb->posts} p
-        {$where_locale}
-        LEFT JOIN {$wpdb->postmeta} cp ON cp.post_id = p.ID AND cp.meta_key = 'custom_permalink'
-        WHERE (TRIM(TRAILING '/' FROM cp.meta_value) = %s
-               OR TRIM(TRAILING '/' FROM cp.meta_value) = %s
-               OR (cp.meta_value IS NULL AND p.post_name = %s))
-          AND p.post_type IN ('page', 'product', 'post')
-          AND p.post_status NOT IN ('auto-draft', 'inherit')
-          {$locale_clause}
-        LIMIT 1";
+    $ids = array_map(static fn ($id): int => (int) $id, $ids);
+    sort($ids);
+    _prime_post_caches($ids, false, true);
 
-    $args = $is_master
-        ? [$path, $slug, $slug]
-        : [$locale, $path, $slug, $slug];
+    $candidates = [];
+    foreach ($ids as $id) {
+        $post = get_post($id);
+        if (! $post || ! in_array($post->post_type, ['page', 'product', 'post'], true) || in_array($post->post_status, ['auto-draft', 'inherit'], true)) {
+            continue;
+        }
+        $locale = get_post_meta($id, '_locale', true);
+        $permalink = get_post_meta($id, 'custom_permalink', true);
+        $candidates[] = [
+            'id' => $id,
+            'locale' => is_string($locale) ? $locale : '',
+            'master' => ! metadata_exists('post', $id, '_master_id'),
+            'permalink' => is_string($permalink) ? rtrim($permalink, '/') : '',
+            'slug' => metadata_exists('post', $id, 'custom_permalink') ? '' : $post->post_name,
+        ];
+    }
 
-    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL fragments are internal constants, values are prepared, and the result is cached below.
-    $row = $wpdb->get_row($wpdb->prepare($sql, ...$args));
-    wp_cache_set($key, $row ? (int) $row->ID : 0, 'polyglot', 300);
+    return $candidates;
+}
 
-    return $row ? (int) $row->ID : null;
+/**
+ * @param array{locale: string, master: bool, path: string, slug: string}                     $target
+ * @param list<array{id: int, locale: string, master: bool, permalink: string, slug: string}> $candidates
+ */
+function polyglot_match_url_target(array $target, array $candidates): int
+{
+    foreach ($candidates as $candidate) {
+        $same_language = $target['master'] ? $candidate['master'] : $candidate['locale'] === $target['locale'];
+        if ($same_language && (in_array($candidate['permalink'], [$target['path'], $target['slug']], true) || $candidate['slug'] === $target['slug'])) {
+            return $candidate['id'];
+        }
+    }
+
+    return 0;
+}
+
+/**
+ * Resolve a URL to a post ID, ignoring post_status.
+ *
+ * Returns null if the URL is not internal or matches no post.
+ */
+function polyglot_resolve_url_any_status(string $url): ?int
+{
+    return polyglot_resolve_urls_any_status([$url])[$url] ?? null;
 }
 
 /**
@@ -94,11 +174,31 @@ function polyglot_resolve_url_any_status(string $url): ?int
  */
 function polyglot_handle_draft_links(string $content): string
 {
-    if ('' === trim($content) || false === stripos($content, '<a ')) {
+    if (false === stripos($content, '<a ')) {
         return $content;
     }
 
-    $can_edit = is_user_logged_in() && current_user_can('edit_posts');
+    if (is_user_logged_in() && current_user_can('edit_posts')) {
+        return $content;
+    }
+
+    $hrefs = [];
+    $tags = new WP_HTML_Tag_Processor($content);
+    while ($tags->next_tag(['tag_name' => 'A'])) {
+        $href = $tags->get_attribute('href');
+        if (is_string($href) && '' !== $href && ! preg_match('/^(#|mailto:|tel:)/', $href)) {
+            $hrefs[] = $href;
+        }
+    }
+
+    // Rewriting needs a full DOM; most pages have nothing to rewrite.
+    $drafts = array_filter(
+        polyglot_resolve_urls_any_status($hrefs),
+        static fn (int $post_id): bool => 'publish' !== get_post_status($post_id)
+    );
+    if (! $drafts) {
+        return $content;
+    }
 
     $dom = new DOMDocument();
     libxml_use_internal_errors(true);
@@ -108,42 +208,26 @@ function polyglot_handle_draft_links(string $content): string
     );
     libxml_clear_errors();
 
-    $links = iterator_to_array($dom->getElementsByTagName('a'));
-    $modified = false;
-
-    foreach ($links as $link) {
-        $href = $link->getAttribute('href');
-        if ('' === $href || str_starts_with($href, '#') || str_starts_with($href, 'mailto:') || str_starts_with($href, 'tel:')) {
-            continue;
-        }
-
-        $post_id = polyglot_resolve_url_any_status($href);
-        if (! $post_id) {
-            continue; // External or unresolvable — leave as-is
-        }
-
-        $status = get_post_status($post_id);
-        if ('publish' === $status || $can_edit) {
+    foreach (iterator_to_array($dom->getElementsByTagName('a')) as $link) {
+        $post_id = $drafts[$link->getAttribute('href')] ?? null;
+        if (! $post_id || ! $link->parentNode) {
             continue;
         }
 
         // Replace <a> with <span data-draft="{title}">{children}</span>
-        $title = get_the_title($post_id);
         $span = $dom->createElement('span');
-        $span->setAttribute('data-draft', $title);
-        $span->setAttribute('data-status', $status);
+        $span->setAttribute('data-draft', get_the_title($post_id));
+        $span->setAttribute('data-status', (string) get_post_status($post_id));
         while ($link->firstChild) {
             $span->appendChild($link->firstChild);
         }
         $link->parentNode->replaceChild($span, $link);
-        $modified = true;
-    }
-
-    if (! $modified) {
-        return $content;
     }
 
     $wrap = $dom->getElementById('polyglot-wrap');
+    if (! $wrap) {
+        return $content;
+    }
     $out = '';
     foreach ($wrap->childNodes as $child) {
         $out .= $dom->saveHTML($child);

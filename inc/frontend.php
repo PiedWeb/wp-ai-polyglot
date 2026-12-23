@@ -105,20 +105,10 @@ function polyglot_enqueue_bar_assets(): void
         return;
     }
 
-    wp_enqueue_style(
-        'polyglot-bar',
-        plugins_url('assets/polyglot-bar.css', POLYGLOT_PLUGIN_FILE),
-        [],
-        POLYGLOT_VERSION
-    );
-
-    wp_enqueue_script(
-        'polyglot-bar',
-        plugins_url('assets/polyglot-bar.js', POLYGLOT_PLUGIN_FILE),
-        [],
-        POLYGLOT_VERSION,
-        true
-    );
+    // Inline: a kilobyte is not worth a render-blocking request on every page.
+    wp_register_style('polyglot-bar', false, [], POLYGLOT_VERSION);
+    wp_enqueue_style('polyglot-bar');
+    wp_add_inline_style('polyglot-bar', (string) file_get_contents(POLYGLOT_PLUGIN_DIR.'assets/polyglot-bar.css'));
 }
 
 /**
@@ -219,6 +209,10 @@ function polyglot_language_switcher_bar(): void
     $locales_json = wp_json_encode($locales);
 
     include POLYGLOT_PLUGIN_DIR.'templates/suggestion-banner.php';
+
+    // Right after the markup: the bar must take its place before the first paint,
+    // or it pushes the whole page down once the visitor has started reading.
+    wp_print_inline_script_tag((string) file_get_contents(POLYGLOT_PLUGIN_DIR.'assets/polyglot-bar.js'), ['id' => 'polyglot-bar-js']);
 }
 
 /**

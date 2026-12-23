@@ -128,4 +128,23 @@ class ReviewBridgeTest extends WP_UnitTestCase
         $this->assertSame(0, $product->get_rating_count());
         $this->assertSame(0.0, (float) $product->get_average_rating('edit'));
     }
+
+    public function testPrimedHistogramsMatchTheLocaleAndCacheProductsWithoutReviews(): void
+    {
+        global $wpdb;
+        $empty = (new WC_Product_Simple())->save();
+        $fr = $this->review('fr_FR', 5);
+        $this->review('fr_FR', 3);
+        $this->review('en_IE', 4, $fr);
+        $expected = ['fr_FR' => [3 => 1, 5 => 1], 'en_IE' => [4 => 1]];
+
+        foreach ($expected as $locale => $counts) {
+            wp_cache_flush();
+            polyglot_prime_review_histograms([$this->master, $empty], $locale);
+            $queries = $wpdb->num_queries;
+            $this->assertEquals($counts, polyglot_review_histogram($this->master, $locale), $locale);
+            $this->assertSame([], polyglot_review_histogram($empty, $locale));
+            $this->assertSame($queries, $wpdb->num_queries, 'Both products must come from the cache.');
+        }
+    }
 }

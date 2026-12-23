@@ -1789,80 +1789,8 @@ parameters:
 			path: inc/cli.php
 
 		-
-			message: '#^Cannot access property \$ID on mixed\.$#'
-			identifier: property.nonObject
-			count: 2
-			path: inc/draft-link-handler.php
-
-		-
-			message: '#^Cannot access property \$childNodes on DOMElement\|null\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: inc/draft-link-handler.php
-
-		-
-			message: '#^Cannot access property \$postmeta on mixed\.$#'
-			identifier: property.nonObject
-			count: 3
-			path: inc/draft-link-handler.php
-
-		-
-			message: '#^Cannot access property \$posts on mixed\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: inc/draft-link-handler.php
-
-		-
-			message: '#^Cannot call method get_row\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: inc/draft-link-handler.php
-
-		-
-			message: '#^Cannot call method prepare\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: inc/draft-link-handler.php
-
-		-
-			message: '#^Cannot call method replaceChild\(\) on DOMNode\|null\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: inc/draft-link-handler.php
-
-		-
 			message: '#^Cannot cast mixed to int\.$#'
 			identifier: cast.int
-			count: 2
-			path: inc/draft-link-handler.php
-
-		-
-			message: '#^Function polyglot_resolve_url_any_status\(\) should return int\|null but returns mixed\.$#'
-			identifier: return.type
-			count: 1
-			path: inc/draft-link-handler.php
-
-		-
-			message: '#^Parameter \#2 \$value of method DOMElement\:\:setAttribute\(\) expects string, string\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: inc/draft-link-handler.php
-
-		-
-			message: '#^Part \$locale \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: inc/draft-link-handler.php
-
-		-
-			message: '#^Part \$wpdb\-\>postmeta \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 3
-			path: inc/draft-link-handler.php
-
-		-
-			message: '#^Part \$wpdb\-\>posts \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
 			count: 1
 			path: inc/draft-link-handler.php
 
@@ -2685,7 +2613,7 @@ parameters:
 		-
 			message: '#^Argument of an invalid type mixed supplied for foreach, only iterables are supported\.$#'
 			identifier: foreach.nonIterable
-			count: 7
+			count: 6
 			path: inc/seo.php
 
 		-
@@ -2721,7 +2649,7 @@ parameters:
 		-
 			message: '#^Cannot access property \$locale on mixed\.$#'
 			identifier: property.nonObject
-			count: 3
+			count: 2
 			path: inc/seo.php
 
 		-
@@ -2739,7 +2667,7 @@ parameters:
 		-
 			message: '#^Cannot access property \$post_id on mixed\.$#'
 			identifier: property.nonObject
-			count: 4
+			count: 3
 			path: inc/seo.php
 
 		-
@@ -2793,7 +2721,7 @@ parameters:
 		-
 			message: '#^Cannot cast mixed to int\.$#'
 			identifier: cast.int
-			count: 10
+			count: 9
 			path: inc/seo.php
 
 		-
@@ -2919,7 +2847,7 @@ parameters:
 		-
 			message: '#^Possibly invalid array key type mixed\.$#'
 			identifier: offsetAccess.invalidOffset
-			count: 9
+			count: 8
 			path: inc/seo.php
 
 		-

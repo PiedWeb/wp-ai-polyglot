@@ -65,7 +65,7 @@ When a visitor's browser language (via `navigator.languages`) differs from the c
 define('POLYGLOT_BAR', false);
 ```
 
-The banner is enabled by default. Setting `POLYGLOT_BAR` to `false` prevents both the asset enqueue and the HTML rendering.
+The banner is enabled by default. Setting `POLYGLOT_BAR` to `false` prevents both the styles and the HTML rendering. The CSS and the script are printed inline: the script runs right after the markup, so that the bar takes its place before the first paint.
 
 **Files:**
 
