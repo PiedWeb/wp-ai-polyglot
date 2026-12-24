@@ -286,13 +286,13 @@ function polyglot_sitemap_hreflang_ob_callback(string $output): string
 {
     global $polyglot_sitemap_url_map;
 
-    if (empty($polyglot_sitemap_url_map) || ! str_contains($output, '<urlset')) {
+    $post_ids = is_array($polyglot_sitemap_url_map) ? array_values(array_filter($polyglot_sitemap_url_map, 'is_int')) : [];
+    if (! $post_ids || ! str_contains($output, '<urlset')) {
         return $output;
     }
 
     // Batch-load all translations for tracked post IDs
     global $wpdb;
-    $post_ids = array_values($polyglot_sitemap_url_map);
     $is_master = polyglot_is_master();
 
     // Determine master IDs
